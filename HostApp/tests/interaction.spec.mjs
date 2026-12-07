@@ -407,6 +407,13 @@ test("driving demo shows both comparison rules and preserves historical verdicts
 });
 
 test("serial preview gates alarms on registration and explicit live neutral", async ({page}) => {
+  // Frames are injected in batches. Advance the browser receipt clock only
+  // when explicitly testing a host-side outage, independent of fixture time.
+  await page.addInitScript(() => {
+    let now = performance.now();
+    Object.defineProperty(performance, "now", { value: () => now });
+    window.advanceReceiptClock = (elapsed) => { now += elapsed; };
+  });
   const errors = await openBinary(page);
   const profile = Object.fromEntries(["C0","C4","C7"].map(n => [n,{
     sensorToBody:[1,0,0,0],fusionToCommon:[1,0,0,0]}]));
@@ -441,7 +448,13 @@ test("serial preview gates alarms on registration and explicit live neutral", as
   await expect(page.locator("#driveC4")).toContainText("计时中");
   await send(576,625,24);
   await expect(page.locator("#driveC4")).toContainText("一级预警");
-  await page.evaluate(data => window.testSerialReceive(data), binaryFrame(626,true));
+  await page.evaluate(() => window.advanceReceiptClock(501));
+  await expect(page.locator("#driveMain")).toHaveText("等待三节点新帧");
+  await expect(page.locator("#driveC4")).toHaveText("等待三节点新帧");
+  await send(626,626,24);
+  await expect(page.locator("#driveMain")).toContainText("计时中");
+  await expect(page.locator("#driveC4")).toContainText("计时中");
+  await page.evaluate(data => window.testSerialReceive(data), binaryFrame(627,true));
   await expect(page.locator("#driveMain")).toHaveText("数据不足");
   await page.locator("#timelineRange").fill("624");
   await expect(page.locator("#driveMain")).toContainText("一级预警");
